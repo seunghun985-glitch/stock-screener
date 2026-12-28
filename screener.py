@@ -207,6 +207,26 @@ def us_universe(universes: list[str]) -> pd.DataFrame:
     return df
 
 
+KR_LISTING_CACHE = ("https://raw.githubusercontent.com/FinanceData/fdr_krx_data_cache/HEAD/"
+                    "data/listing/desc/{day}.csv")
+
+
+def _kr_listing_cached(max_days: int = 14) -> pd.DataFrame:
+    """FinanceDataReader 제작자가 매일 공개하는 KRX 종목 목록(KRX-DESC와 같은 열). 가장 최근 날짜를 쓴다."""
+    import io
+    import requests
+    for i in range(max_days):
+        day = (datetime.now() - pd.Timedelta(days=i)).strftime("%Y-%m-%d")
+        res = requests.get(KR_LISTING_CACHE.format(day=day), timeout=30)
+        if res.status_code == 404:
+            continue
+        res.raise_for_status()
+        t = pd.read_csv(io.StringIO(res.content.decode("utf-8-sig")), dtype=str)
+        log(f"  공개 목록 사용: {day} 기준 {len(t)}개")
+        return t
+    raise RuntimeError(f"최근 {max_days}일 안의 공개 목록이 없습니다")
+
+
 def kr_universe(universes: list[str]) -> pd.DataFrame:
     import FinanceDataReader as fdr
     log("코스피·코스닥 종목 리스트 가져오는 중…")
@@ -214,10 +234,10 @@ def kr_universe(universes: list[str]) -> pd.DataFrame:
     try:
         t = fdr.StockListing("KRX-DESC")   # Code, Name, Market, Sector, Industry …
     except Exception as e:
-        log(f"  KRX-DESC 실패({e}) → 시장별 리스트로 재시도")
+        log(f"  KRX-DESC 실패({e}) → 공개 목록으로 재시도")
     if t is None or t.empty:
         try:
-            t = pd.concat([fdr.StockListing(m).assign(Market=m) for m in universes])
+            t = _kr_listing_cached()
         except Exception as e:
             raise RuntimeError(
                 "한국 종목 리스트를 가져오지 못했습니다. 잠시 후 다시 실행하거나, "
@@ -227,7 +247,7 @@ def kr_universe(universes: list[str]) -> pd.DataFrame:
     t = t[t["Market"].str.startswith(tuple(universes))]
     t["Code"] = t["Code"].astype(str).str.zfill(6)
     t = t[t["Code"].str.endswith("0")]                         # 우선주 제외
-    t = t[~t["Name"].astype(str).str.contains("스팩|리츠|SPAC", regex=True)]
+    t = t[~t["Name"].astype(str).str.contains("스팩|리츠|SPAC|증권$", regex=True)]
     # 관리종목·투자주의환기종목 제외 (KRX-DESC의 Sector 열에 소속부/지정 상태가 들어 있음)
     if "Sector" in t.columns:
         flag = t["Sector"].astype(str).str.contains("관리|투자주의|환기", regex=True)
