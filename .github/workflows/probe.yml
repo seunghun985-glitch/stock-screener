@@ -6,21 +6,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - run: pip install -q finance-datareader
-      - shell: python
-        run: |
-          import inspect, FinanceDataReader as fdr
-          from FinanceDataReader.krx import listing as L
-          print(fdr.__version__)
-          for n in ("KrxMarcapListingCache","KrxStockListingCache"):
-              print(inspect.getsource(getattr(L,n)))
-          for n in ("KrxStockListingCache","KrxMarcapListingCache"):
-              for m in ("KRX","KRX-DESC"):
-                  try:
-                      d=getattr(L,n)(m).read()
-                      print("##",n,m,d.shape,list(d.columns)); print(d.head(3).to_string())
-                      for c in ("Market","Sector","Industry","Dept"):
-                          if c in d: print(c, d[c].isna().mean(), d[c].value_counts().head(12).to_dict())
-                      for c in d.columns:
-                          if "date" in c.lower(): print(c, d[c].max())
-                  except Exception as e: print("##",n,m,"ERR",repr(e)[:300])
+      - run: |
+          pip install -q finance-datareader pandas
+          D=$(python -c "import FinanceDataReader as f,os;print(os.path.dirname(f.__file__))")
+          grep -rn "cache" $D --include=*.py | cut -c1-300 | head -40
+          grep -n "^class\|^def " $D/krx/listing.py
+          git clone -q --depth 1 https://github.com/FinanceData/fdr_krx_data_cache c && cd c && git log -1 --format=%cd && find . -path ./.git -prune -o -type f -print | grep -v "/20[0-9][0-9]" | head -40 && find . -name "*2026-12*" | sort | tail -8 && cat README* LICENSE* | head -40
+          for f in $(find . -iname "*desc*" -o -iname "krx.csv" | grep -v .git/ | sort | tail -4); do echo "## $f"; head -4 $f; wc -l $f; done
