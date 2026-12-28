@@ -7,9 +7,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - run: |
-          pip install -q finance-datareader pandas
-          D=$(python -c "import FinanceDataReader as f,os;print(os.path.dirname(f.__file__))")
-          grep -rn "cache" $D --include=*.py | cut -c1-300 | head -40
-          grep -n "^class\|^def " $D/krx/listing.py
-          git clone -q --depth 1 https://github.com/FinanceData/fdr_krx_data_cache c && cd c && git log -1 --format=%cd && find . -path ./.git -prune -o -type f -print | grep -v "/20[0-9][0-9]" | head -40 && find . -name "*2026-12*" | sort | tail -8 && cat README* LICENSE* | head -40
-          for f in $(find . -iname "*desc*" -o -iname "krx.csv" | grep -v .git/ | sort | tail -4); do echo "## $f"; head -4 $f; wc -l $f; done
+          git clone -q --depth 1 https://github.com/FinanceData/fdr_krx_data_cache c && cd c
+          for d in krx desc; do ls data/listing/$d | tail -3; f=data/listing/$d/$(ls data/listing/$d | tail -1); echo "## $f"; head -4 $f; wc -l $f; done
+          pip install -q pandas; python - <<'P'
+          import pandas as pd,glob
+          d=pd.read_csv(sorted(glob.glob("data/listing/desc/*"))[-1],dtype=str); k=pd.read_csv(sorted(glob.glob("data/listing/krx/*"))[-1],dtype=str)
+          for t in (d,k):
+              print(list(t.columns))
+              for c in t.columns:
+                  if t[c].nunique()<200: print(c,round(t[c].isna().mean(),3),t[c].value_counts().head(14).to_dict())
+          P
